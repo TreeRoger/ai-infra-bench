@@ -8,7 +8,7 @@ RUN git init -q /src && cd /src && git remote add origin https://github.com/ggml
 COPY patches /patches
 RUN cd /src && mkdir -p /opt/bin && start=$(date +%s) \
  && cmake -S . -B /build -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF -DGGML_NATIVE=OFF \
-      -DLLAMA_CURL=OFF -DLLAMA_OPENSSL=OFF -DLLAMA_BUILD_TESTS=OFF -DLLAMA_BUILD_WEBUI=OFF >/dev/null \
+      -DLLAMA_CURL=OFF -DLLAMA_OPENSSL=OFF -DLLAMA_BUILD_TESTS=OFF -DLLAMA_BUILD_UI=OFF > /tmp/cmake.log 2>&1 || { tail -40 /tmp/cmake.log; exit 1; }; true \
  && ninja -C /build llama-server >/dev/null && cp /build/bin/llama-server /opt/bin/llama-server-base \
  && echo "full_build_s=$(( $(date +%s) - start ))" | tee /opt/build-times.txt \
  && for v in fix factor-only shared-only hash-dedupe; do \

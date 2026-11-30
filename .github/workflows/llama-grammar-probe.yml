@@ -20,12 +20,14 @@ jobs:
         run: nproc; lscpu | grep -E 'Model name|Flags' | cut -c1-200; free -g
       - name: Build probe image (timed)
         run: |
+          set -o pipefail
           start=$(date +%s)
-          docker build -t probe probe 2>&1 | tail -30
+          docker build --progress=plain -t probe probe 2>&1 | tail -60
           echo "docker_build_total_s=$(( $(date +%s) - start ))" | tee build-total.txt
           docker run --rm probe cat /opt/build-times.txt | tee -a build-total.txt
       - name: Probe (4 CPUs, interleaved)
         run: |
+          set -o pipefail
           mkdir -p out
           docker run --rm --cpus 4 --memory 16g --network none -v $PWD/out:/out probe \
             python3 /probe.py /opt/bin /models /src/models/templates /out/probe.json --reps 5 --threads 4 \
