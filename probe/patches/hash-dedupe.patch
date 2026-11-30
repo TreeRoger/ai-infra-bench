@@ -1,0 +1,67 @@
+diff --git a/src/llama-grammar.cpp b/src/llama-grammar.cpp
+index 4e096a368..f08244833 100644
+--- a/src/llama-grammar.cpp
++++ b/src/llama-grammar.cpp
+@@ -6,6 +6,7 @@
+ 
+ #include <cmath>
+ #include <algorithm>
++#include <unordered_set>
+ #include <cstdint>
+ #include <set>
+ #include <numeric>
+@@ -862,6 +863,20 @@ static bool llama_grammar_match_token(
+     return false;
+ }
+ 
++
++struct llama_grammar_stack_hash {
++    size_t operator()(const llama_grammar_stack & s) const {
++        size_t h = s.size();
++        for (auto * p : s) { h ^= std::hash<const void *>()(p) + 0x9e3779b97f4a7c15ULL + (h << 6) + (h >> 2); }
++        return h;
++    }
++};
++static void llama_grammar_push_unique(llama_grammar_stacks & v, const llama_grammar_stack & s) {
++    thread_local const llama_grammar_stacks * owner = nullptr;
++    thread_local std::unordered_set<llama_grammar_stack, llama_grammar_stack_hash> seen;
++    if (owner != &v || v.empty()) { seen.clear(); for (auto & x : v) seen.insert(x); owner = &v; }
++    if (seen.insert(s).second) { v.emplace_back(s); }
++}
+ // transforms a grammar pushdown stack into N possible stacks, all ending
+ // at a character range (terminal element)
+ static void llama_grammar_advance_stack(
+@@ -892,9 +907,7 @@ static void llama_grammar_advance_stack(
+         const llama_grammar_stack & curr_stack = *curr_stack_it;
+ 
+         if (curr_stack.empty()) {
+-            if (std::find(new_stacks.begin(), new_stacks.end(), curr_stack) == new_stacks.end()) {
+-                new_stacks.emplace_back(curr_stack);
+-            }
++            llama_grammar_push_unique(new_stacks, curr_stack);
+             continue;
+         }
+ 
+@@ -934,10 +947,7 @@ static void llama_grammar_advance_stack(
+         case LLAMA_GRETYPE_CHAR_ANY:
+         case LLAMA_GRETYPE_TOKEN:
+         case LLAMA_GRETYPE_TOKEN_NOT:
+-            if (std::find(new_stacks.begin(), new_stacks.end(), curr_stack) == new_stacks.end()) {
+-                // only add the stack if it's not a duplicate of one we already have
+-                new_stacks.emplace_back(curr_stack);
+-            }
++            llama_grammar_push_unique(new_stacks, curr_stack);
+             break;
+         default:
+             // end of alternate (LLAMA_GRETYPE_END, LLAMA_GRETYPE_ALT) or middle of char range
+@@ -1585,9 +1595,7 @@ void llama_grammar_accept_token(struct llama_grammar & grammar, llama_token toke
+             }
+ 
+             for (auto & surviving_stack : current_stacks) {
+-                if (std::find(stacks_new.begin(), stacks_new.end(), surviving_stack) == stacks_new.end()) {
+-                    stacks_new.emplace_back(surviving_stack);
+-                }
++                llama_grammar_push_unique(stacks_new, surviving_stack);
+             }
+         }
+     }
