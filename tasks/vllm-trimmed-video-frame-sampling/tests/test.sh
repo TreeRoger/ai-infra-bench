@@ -9,14 +9,58 @@
 # ones that left the group). Base runs first and its output is sealed root-owned
 # before candidate code runs. Status and JUnit stay in the root-owned work dir
 # until grading ends; the parent alone writes /logs/verifier.
+# Before anything else, every process the agent left running is killed (all
+# processes except PID 1 and this script's own ancestors), then any planted
+# reward or result paths are removed, whatever their type, and reward 0 is
+# written, so no later failure can leave a planted reward in place.
 # Not protected: the agent runs as root in this same container before grading,
 # so it could alter what the parent itself relies on (the Python installation
 # and its .pth/sitecustomize hooks, the ffmpeg binaries, or the Git objects Base
 # is extracted from). That is inherent to grading inside the agent's container.
+# Also not protected: a planted /logs/verifier/test-stdout.txt that stops Harbor
+# from starting this script at all (issue #128); no task file can prevent that.
 set -uo pipefail
 LOGS=/logs/verifier
+
+# Kill leftover agent processes. Only builtins run inside the loop, so the
+# script never kills a helper of its own; zombies are already dead.
+protected=" 1 "
+pid=$$
+while [ "$pid" -gt 1 ] 2>/dev/null; do
+  protected+="$pid "
+  ppid=0
+  while read -r key val; do
+    [ "$key" = PPid: ] && { ppid=$val; break; }
+  done 2>/dev/null < "/proc/$pid/status"
+  pid=$ppid
+done
+kill_leftovers() {
+  local round d p line rest state signalled
+  for round in {1..50}; do
+    signalled=0
+    for d in /proc/[0-9]*; do
+      p=${d#/proc/}
+      case "$protected" in *" $p "*) continue ;; esac
+      read -r line 2>/dev/null < "$d/stat" || continue
+      rest=${line##*) }
+      state=${rest%% *}
+      [ "$state" = Z ] && continue
+      kill -KILL "$p" 2>/dev/null && signalled=1
+    done
+    [ "$signalled" = 0 ] && return 0
+  done
+  return 1
+}
+leftovers_rc=0
+kill_leftovers || leftovers_rc=$?
+
+# Remove planted reward/result paths (directories and symlinks included), then
+# write reward 0 so a failure at any later point scores 0.
 mkdir -p "$LOGS"
-rm -f "$LOGS"/reward.txt "$LOGS"/reward.json "$LOGS"/result.txt "$LOGS"/junit.xml "$LOGS"/status.json
+rm -rf "$LOGS"/reward.txt "$LOGS"/reward.json "$LOGS"/result.txt "$LOGS"/junit.xml \
+  "$LOGS"/status.json "$LOGS"/pytest.log "$LOGS"/worker-*.log
+printf '0\n' > "$LOGS/reward.txt"
+printf '{"reward":0}\n' > "$LOGS/reward.json"
 BASE_COMMIT=11baa0ebd88480b0a3e30138e4ee189420cd33be
 REPO=/workspace/vllm
 WORK=$(mktemp -d /tmp/trimmed-video-verifier.XXXXXX)
@@ -42,6 +86,11 @@ finish() {
   chmod -R a+rX "$LOGS" 2>/dev/null || true
   exit 0
 }
+
+if [ "$leftovers_rc" -ne 0 ]; then
+  printf '{"infrastructure_error":"agent processes still running after 50 kill rounds"}\n' > "$STATUS"
+  finish 0 infrastructure_error
+fi
 
 # Pristine Base for differential references, from content-addressed objects.
 BASE_ROOT="$WORK/base-vllm"
