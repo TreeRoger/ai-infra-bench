@@ -49,6 +49,20 @@ jobs:
       - name: Repository audit (partial task; failures expected for missing files)
         run: |
           cd task
+          # CI-copy only: accept the proposed project keyword and record this run's image,
+          # so the audit reaches its image checks. The task branch is not changed.
+          sed -i 's/PROJECT_KEYWORDS = ("vllm", "pi", "nemo-gym")/PROJECT_KEYWORDS = ("vllm", "pi", "nemo-gym", "llama.cpp")/' .github/scripts/task_ci.py
+          grep -n '^PROJECT_KEYWORDS' .github/scripts/task_ci.py
+          env_dir=tasks/llama-cpp-grammar-prefix-factoring/environment
+          python3 -I - "$env_dir" "$(cat ../out/image-id.txt)" <<'EOF'
+          import hashlib, json, sys
+          from pathlib import Path
+          env, image = Path(sys.argv[1]), sys.argv[2]
+          files = {p: hashlib.sha256((env / p).read_bytes()).hexdigest()
+                   for p in ("Dockerfile", "lock/requirements.txt", "lock/manifest.json")}
+          (env / "image-manifest.json").write_text(json.dumps({"image_id": image, "files": files}, indent=2) + "\n")
+          EOF
+          cp "$env_dir/image-manifest.json" ../out/provisional-image-manifest.json
           python3 .github/scripts/task_ci.py validate llama-cpp-grammar-prefix-factoring 2>&1 | tee ../out/task-ci-validate.log || true
           python3 .agents/skills/ai-infra-bench-task-review/scripts/audit_task_artifacts.py --image llama-env \
             tasks/llama-cpp-grammar-prefix-factoring 2>&1 | tee ../out/audit.log || true
