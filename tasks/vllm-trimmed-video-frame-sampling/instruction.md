@@ -12,6 +12,6 @@ Make video loading handle clips trimmed this way, for both the `opencv` and `pya
 - When the clip has at least `num_frames` frames, exactly that many are returned. `num_frames=-1`, or a request for more frames than the clip has, returns each frame of the clip once.
 - The reported `total_num_frames`, `duration` and `frames_indices` describe the clip as it plays and match the frames returned.
 
-This applies to every loader that decodes through these backends, including the fps-based `opencv_dynamic`, `qwen2_vl` and `qwen3_vl` loaders, and with `frame_recovery` enabled.
+This applies to every loader that decodes through these backends, including the fps-based `opencv_dynamic`, `qwen2_vl` and `qwen3_vl` loaders, and with `frame_recovery` enabled. A trimmed clip is sampled exactly as an untrimmed file with the same frames would be.
 
 Videos that already load correctly, whether trimmed or not, must load exactly as they do today, with the same frames, indices and metadata. The backend that was selected must still be the one that decodes, and the OpenCV backend must keep working when the optional PyAV package is not installed.

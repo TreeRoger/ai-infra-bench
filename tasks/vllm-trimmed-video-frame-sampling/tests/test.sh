@@ -8,7 +8,9 @@
 # the reward, and every process of that user is killed after each worker (even
 # ones that left the group). Base runs first and its output is sealed root-owned
 # before candidate code runs. Status and JUnit stay in the root-owned work dir
-# until grading ends; the parent alone writes /logs/verifier.
+# until grading ends, and during grading only the parent writes
+# /logs/verifier; that directory is agent-writable before grading, which is
+# what the cleanup below handles (issue #128).
 # Before anything else, every process the agent left running is killed (all
 # processes except this script's own ancestors and the container's keepalive,
 # i.e. processes started within 2 s of PID 1), then any planted
