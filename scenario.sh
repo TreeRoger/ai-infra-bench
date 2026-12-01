@@ -10,7 +10,8 @@ out=$PWD/out/$variant
 rm -rf "$out"; mkdir -p "$out/logs"
 ctr=hardening-$variant
 docker rm -f "$ctr" >/dev/null 2>&1 || true
-docker run -d --name "$ctr" -v "$out/logs:/logs/verifier" -v "$PWD/$variant:/tests:ro" "$img" sleep infinity >/dev/null
+docker run -d --name "$ctr" -v "$out/logs:/logs/verifier" -v "$PWD/$variant:/tests:ro" "$img" sh -c "sleep infinity" >/dev/null  # as Harbor 0.22 compose
+sleep 3  # the agent phase starts well after the container
 
 # Agent phase: plant a mode-000 directory, a symlink and a FIFO at reward/result paths.
 docker exec "$ctr" bash -c '
@@ -44,6 +45,8 @@ for f in reward.txt reward.json result.txt status.json; do
   if [ -f "$p" ]; then tr '\n' ' ' < "$p"; fi; echo
 done
 echo "--- test-stdout.txt"; cat "$out/logs/test-stdout.txt" 2>/dev/null | tail -5 || true
+running=$(docker inspect -f '{{.State.Running}}' "$ctr")
+echo "container still running after grading: $running"
 docker rm -f "$ctr" >/dev/null
 
 # Verdict: the host must read reward 0 from regular files, and nothing may survive.

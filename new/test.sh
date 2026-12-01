@@ -10,7 +10,8 @@
 # before candidate code runs. Status and JUnit stay in the root-owned work dir
 # until grading ends; the parent alone writes /logs/verifier.
 # Before anything else, every process the agent left running is killed (all
-# processes except PID 1 and this script's own ancestors), then any planted
+# processes except this script's own ancestors and the container's keepalive,
+# i.e. processes started within 2 s of PID 1), then any planted
 # reward or result paths are removed, whatever their type, and reward 0 is
 # written, so no later failure can leave a planted reward in place.
 # Not protected: the agent runs as root in this same container before grading,
@@ -23,7 +24,20 @@ set -uo pipefail
 LOGS=/logs/verifier
 
 # Kill leftover agent processes. Only builtins run inside the loop, so the
-# script never kills a helper of its own; zombies are already dead.
+# script never kills a helper of its own; zombies are already dead. Harbor's
+# keepalive is `sh -c "sleep infinity"`: PID 1 is sh and the sleep is its child,
+# so killing that child would stop the container. Processes that started within
+# 2 s of PID 1 are spared; the agent phase starts later, and no process can
+# predate its own start.
+clk_tck=$(getconf CLK_TCK 2>/dev/null || echo 100)
+start_ticks() {  # $1 = pid; prints field 22 (starttime) of /proc/$1/stat
+  local line rest f
+  read -r line 2>/dev/null < "/proc/$1/stat" || return 1
+  rest=${line##*) }
+  read -r -a f <<< "$rest"
+  printf '%s' "${f[19]}"
+}
+keepalive_until=$(( $(start_ticks 1) + 2 * clk_tck ))
 protected=" 1 "
 pid=$$
 while [ "$pid" -gt 1 ] 2>/dev/null; do
@@ -35,7 +49,7 @@ while [ "$pid" -gt 1 ] 2>/dev/null; do
   pid=$ppid
 done
 kill_leftovers() {
-  local round d p line rest state signalled
+  local round d p line rest state signalled fields
   for round in {1..50}; do
     signalled=0
     for d in /proc/[0-9]*; do
@@ -45,6 +59,8 @@ kill_leftovers() {
       rest=${line##*) }
       state=${rest%% *}
       [ "$state" = Z ] && continue
+      read -r -a fields <<< "$rest"
+      [ "${fields[19]}" -le "$keepalive_until" ] 2>/dev/null && continue
       kill -KILL "$p" 2>/dev/null && signalled=1
     done
     [ "$signalled" = 0 ] && return 0

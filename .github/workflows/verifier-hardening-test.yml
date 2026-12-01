@@ -23,6 +23,7 @@ jobs:
           grep -A3 '^--- processes after grading' new.log
           ! sed -n '/^--- processes after grading/,/^--- \/logs/p' new.log | grep -E 'sleep 100000|while true|setsid'
           grep -q 'result.txt: regular file: infrastructure_error' new.log
+          grep -q 'container still running after grading: true' new.log
       - uses: actions/upload-artifact@v4
         if: always()
         with:
