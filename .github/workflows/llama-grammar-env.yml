@@ -1,0 +1,59 @@
+name: llama grammar task environment (curator)
+on:
+  push:
+    branches: ["curator/llama-grammar-env"]
+  workflow_dispatch:
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 240
+    defaults:
+      run:
+        shell: bash -euo pipefail {0}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: curator
+      - uses: actions/checkout@v4
+        with:
+          repository: TreeRoger/ai-infra-bench
+          ref: task/llama-cpp-grammar-prefix-factoring
+          path: task
+          fetch-depth: 1
+      - name: Host info
+        run: |
+          nproc; free -g; df -h / | tail -1; docker version --format '{{.Server.Version}}'
+      - name: Build task image (timed, full log kept)
+        run: |
+          mkdir -p out
+          git -C task rev-parse HEAD > out/task-commit.txt
+          start=$(date +%s)
+          docker build --progress=plain -t llama-env \
+            task/tasks/llama-cpp-grammar-prefix-factoring/environment > out/docker-build.log 2>&1 \
+            || { tail -120 out/docker-build.log; exit 1; }
+          echo "docker_build_s=$(( $(date +%s) - start ))" | tee out/build-time.txt
+          grep -E 'gcc \(|g\+\+ \(|cmake version|pytest [0-9]|smoke output' out/docker-build.log | tail -20 || true
+          docker image inspect llama-env --format '{{.Id}}' | tee out/image-id.txt
+      - name: Image history and inspect
+        run: |
+          docker history --no-trunc llama-env > out/docker-history.txt
+          docker image inspect llama-env > out/docker-inspect.json
+          docker image inspect llama-env --format '{{.Size}}' | awk '{printf "image_size_gb=%.2f\n", $1/1e9}' | tee -a out/build-time.txt
+      - name: Agent-user checks (no network, 4 CPUs, 16 GiB)
+        run: |
+          docker run --rm --network none --cpus 4 --memory 16g --user agent \
+            -v "$PWD/curator/env-checks.sh:/env-checks.sh:ro" llama-env bash /env-checks.sh 2>&1 | tee out/env-checks.log
+      - name: Repository audit (partial task; failures expected for missing files)
+        run: |
+          cd task
+          python3 .github/scripts/task_ci.py validate llama-cpp-grammar-prefix-factoring 2>&1 | tee ../out/task-ci-validate.log || true
+          python3 .agents/skills/ai-infra-bench-task-review/scripts/audit_task_artifacts.py --image llama-env \
+            tasks/llama-cpp-grammar-prefix-factoring 2>&1 | tee ../out/audit.log || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: llama-env-${{ github.run_id }}
+          path: out/
