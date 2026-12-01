@@ -1,0 +1,32 @@
+name: vllm trimmed-video verifier hardening test (curator)
+on:
+  push:
+    branches: ["curator/vllm-verifier-hardening-test"]
+  workflow_dispatch:
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: bash -euo pipefail {0}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Current test.sh (a3c001d), control
+        run: bash scenario.sh old 2>&1 | tee old.log
+      - name: Hardened test.sh
+        run: bash scenario.sh new 2>&1 | tee new.log
+      - name: Expectations
+        run: |
+          grep '^VERDICT' old.log new.log
+          grep -q '^VERDICT new: reward.txt=0 reward.json=0$' new.log
+          grep -A3 '^--- processes after grading' new.log
+          ! sed -n '/^--- processes after grading/,/^--- \/logs/p' new.log | grep -E 'sleep 100000|while true|setsid'
+          grep -q 'result.txt: regular file: infrastructure_error' new.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: hardening-${{ github.run_id }}
+          path: |
+            *.log
+            out/
