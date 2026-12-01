@@ -19,7 +19,7 @@ Both servers handle the same request on the same machine, under the measurement 
 - Grammars the unmodified server rejects must still be rejected.
 - No valid grammar may crash or hang the server. That includes grammars whose alternatives share prefixes inside character classes or ranges, alternatives that are prefixes of each other, and recursive rules.
 
-**No slowdown elsewhere.** Other grammar-constrained requests must not become more than 1.5× slower than on the unmodified server. Examples are the grammars the server builds for tool calls, schemas with `anyOf` objects, and small grammars.
+**No slowdown elsewhere.** Other grammar-constrained requests must not become more than 1.5× slower than on the unmodified server. Examples are the grammars the server builds for tool calls and small grammars.
 
 **Interfaces stay the same.** Keep the HTTP API, the command-line options and the GBNF syntax unchanged. You may change any source under the checkout.
 
