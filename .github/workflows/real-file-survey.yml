@@ -1,0 +1,43 @@
+name: vllm trimmed-video real-file survey (curator)
+on:
+  push:
+    branches: ["curator/vllm-real-file-survey"]
+  workflow_dispatch:
+permissions:
+  contents: read
+  packages: read
+jobs:
+  survey:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    defaults:
+      run:
+        shell: bash -euo pipefail {0}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: curator
+      - uses: actions/checkout@v4
+        with:
+          ref: curator/vllm-hardening-validate
+          path: task
+      - name: Pull the task image (as published for Task validation)
+        run: |
+          echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+          docker pull ghcr.io/treeroger/ai-infra-bench-task-envs@sha256:1c52d2c6c71cdab50b25d2ab71d4af93afab9fc78a8120a496fc9c2a51019316
+          docker image inspect --format '{{.Id}}' ghcr.io/treeroger/ai-infra-bench-task-envs@sha256:1c52d2c6c71cdab50b25d2ab71d4af93afab9fc78a8120a496fc9c2a51019316
+      - name: Survey (no network, 4 CPUs)
+        run: |
+          mkdir -p out
+          git -C task rev-parse HEAD > out/task-commit.txt
+          docker run --rm --network none --cpus 4 --memory 16g \
+            -v "$PWD/task/tasks/vllm-trimmed-video-frame-sampling:/task:ro" \
+            -v "$PWD/curator/survey.py:/survey.py:ro" -v "$PWD/out:/out" \
+            ghcr.io/treeroger/ai-infra-bench-task-envs@sha256:1c52d2c6c71cdab50b25d2ab71d4af93afab9fc78a8120a496fc9c2a51019316 \
+            bash -euo pipefail -c 'ffmpeg -hide_banner -version | sed -n 1p; python3 -P /survey.py /task /out' 2>&1 | tee out/survey.log
+          sudo rm -rf out/media out/worker-base out/worker-oracle
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: survey-${{ github.run_id }}
+          path: out/
